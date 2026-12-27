@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mesgana",
     "slug": "mesgana",
-    "version": "1.0.3",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/ios-light.png",
     "scheme": "mesgana",
@@ -27,11 +27,8 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "permissions": [
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -42,11 +39,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#F5F2E8",
           "image": "./assets/images/splash-icon-dark.png",
           "dark": {
             "image": "./assets/images/splash-icon-light.png",
-            "backgroundColor": "#000000"
+            "backgroundColor": "#1C1C1C"
           },
           "resizeMode": "contain",
           "imageWidth": 200
@@ -54,7 +51,13 @@
       ],
       "expo-font",
       "expo-web-browser",
-      "expo-audio"
+      "./plugins/withLandscapeOnIphone",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

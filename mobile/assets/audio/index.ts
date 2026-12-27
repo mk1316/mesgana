@@ -122,6 +122,8 @@ export const AUDIO_BY_PADDED_ID: Record<string, any> = {
   '187': require('./187 – Burdens Are Lifted at Calvary.mp3'),
   '188': require('./188 – O Sacred Head Now Wounded.mp3'),
   '195': require('./195 – O Day of Rest and Gladness.mp3'),
+  // The file name has the wrong number; the title is hymn 196's
+  '196': require("./388 – Dont Forget the Sabbath.mp3"),
   '200': require('./200 – Give Me the Bible.mp3'),
   '201': require('./201 – Tell Me the Story of Jesus.mp3'),
   '202': require('./202 – Wonderful Words of Life.mp3'),
@@ -151,9 +153,7 @@ export const AUDIO_BY_PADDED_ID: Record<string, any> = {
   '278': require('./278 – Away in a Manger.mp3'),
   '279': require('./279 – What Child Is This.mp3'),
   '281': require('./281 – O Little Town of Bethlehem.mp3'),
-  '282': require('./293 – Under His Wings.mp3'),
   '283': require('./283 – O Come, All Ye Faithful.mp3'),
-  '284': require('./295 – Near to the Heart of God.mp3'),
   '285': require("./285 – Hark! the Herald Angels Sing.mp3"),
   '286': require('./286 – Silent Night, Holy Night.mp3'),
   '288': require('./288 – Joy to the World.mp3'),
@@ -178,7 +178,6 @@ export const AUDIO_BY_PADDED_ID: Record<string, any> = {
   '316': require('./316 – Christ the Lord Is Risen Today.mp3'),
   '317': require('./317 – He Lives.mp3'),
   '322': require('./322 – God Be With You.mp3'),
-  '388': require("./388 – Dont Forget the Sabbath.mp3"),
 };
 
 export function getAudioAssetForHymnId(id: string): any | undefined {

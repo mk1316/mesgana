@@ -4,3 +4,10 @@
 
 expo-env.d.ts
 # @end expo-cli
+
+# phone test results
+e2e/results/
+
+# made by expo prebuild; store builds make their own
+/android/
+/ios/

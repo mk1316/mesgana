@@ -40,3 +40,10 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+
+# made by expo prebuild; store builds make their own
+/android/
+/ios/
+
+# service account
+ServiceAccountMesgana.json

@@ -8,48 +8,64 @@ import {
   useColorScheme,
   Share,
   Alert,
-  Dimensions,
-  Animated,
 } from 'react-native';
-// import { Modal } from 'react-native';
 import HymnPickerModal from '@/components/modals/HymnPickerModal';
 import CreditsModal from '@/components/modals/CreditsModal';
-import { 
-  ChevronLeft, 
-  Share as ShareIcon, 
-  ChevronRight
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { hymnShareMessage } from '@/utils/share';
+import {
+  AArrowUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Flag,
+  Info,
+  Maximize,
+  Share as ShareIcon,
 } from 'lucide-react-native';
+import KeepAwake from '@/components/common/KeepAwake';
 import LikeButton from '@/components/common/LikeButton';
 import AudioBar from '@/components/common/AudioBar';
+import TextSizeStepper from '@/components/common/TextSizeStepper';
+import ThemeControl from '@/components/common/ThemeControl';
 import { getAudioAssetForHymnId } from '@/assets/audio';
 import { useAudioPlayback } from '@/hooks/useAudioPlayback';
+import { useGoHome } from '@/hooks/useGoHome';
+import { useHymnInUse } from '@/hooks/useHymnInUse';
 import { router, useLocalSearchParams } from 'expo-router';
 import { usePostHog } from 'posthog-react-native';
 import { trackScreen, trackFunnel, trackError } from '@/posthog/posthog';
 import { allHymns as hymnsData } from '@/data/hymns';
 import { useAppStore } from '@/store/appStore';
 import { incrementSessionHymnsViewed } from '@/app/index';
+import { categoryLabel } from '@/utils/categories';
+import { getColors } from '@/utils/colors';
+import { contentLanguageOf, hymnTitle, sungOrder, verseText } from '@/utils/hymnText';
 import * as Haptics from 'expo-haptics';
 
+const RECENT_AFTER_MS = 3000;
+
 export default function HymnDetailScreen() {
+  const insets = useSafeAreaInsets();
   const systemColorScheme = useColorScheme();
   const { id } = useLocalSearchParams();
   const posthog = usePostHog();
   const currentId = Array.isArray(id) ? id[0] : (id ?? '').toString();
+  const isInUse = useHymnInUse(currentId);
+  const goHome = useGoHome();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isCreditsOpen, setIsCreditsOpen] = useState(false);
-  const likeScale = useRef(new Animated.Value(1)).current;
+  const [isTextSizeOpen, setIsTextSizeOpen] = useState(false);
 
-  const { language, theme, favorites, toggleFavorite, fontSize, incrementHymnsViewed } = useAppStore();
+  const { language, theme, favorites, toggleFavorite, fontSize, incrementHymnsViewed, addRecentHymn } = useAppStore();
   
   // Use app theme if set, otherwise fall back to system theme
   const effectiveTheme = theme || systemColorScheme || 'light';
   
-  // Get screen dimensions for responsive design
-  const { width, height } = Dimensions.get('window');
-  const isSmallScreen = width < 400;
-  
-  const styles = createStyles(effectiveTheme === 'dark', fontSize, isSmallScreen);
+  const isDark = effectiveTheme === 'dark';
+  const colors = getColors(isDark);
+  const styles = createStyles(isDark, fontSize);
+  const amharic = language === 'amharic';
 
   const hymn = hymnsData.find(h => h.id === currentId);
   const audioAsset = hymn ? getAudioAssetForHymnId(hymn.id) : undefined;
@@ -58,13 +74,15 @@ export default function HymnDetailScreen() {
   const audioPlaybackProps = useMemo(() => ({
     audioSource: audioAsset,
     hymnId: currentId,
-  }), [audioAsset, currentId]);
+    isInUse,
+  }), [audioAsset, currentId, isInUse]);
 
   // Audio playback hook
   const {
     isPlaying,
     isLoading,
-    progress,
+    position,
+    duration,
     play,
     pause,
     seek,
@@ -86,26 +104,8 @@ export default function HymnDetailScreen() {
     ? sortedHymns[currentIndex + 1]?.id ?? null
     : null;
 
-  // Determine language availability and pick content language from settings
-  const hasEnglish = Boolean(
-    hymn && (hymn.title.english?.trim() || hymn.verses.some(v => v.english?.trim()))
-  );
-  const hasAmharic = Boolean(
-    hymn && (hymn.title.amharic?.trim() || hymn.verses.some(v => v.amharic?.trim()))
-  );
-  const contentLanguage: 'english' | 'amharic' =
-    language === 'amharic' ? (hasAmharic ? 'amharic' : 'english') : (hasEnglish ? 'english' : 'amharic');
-  // Place chorus (if present) immediately after the first verse, otherwise leave as is
-  const orderedVerses = useMemo(() => {
-    if (!hymn) return [] as any[];
-    const verses = hymn.verses;
-    const chorus = verses.find(v => v.type === 'chorus');
-    const verseOnly = verses.filter(v => v.type === 'verse');
-    if (!chorus || verseOnly.length === 0) return verses;
-    return [verseOnly[0], chorus, ...verseOnly.slice(1)];
-  }, [hymn?.id]);
-
-  const filteredHymns = sortedHymns;
+  const contentLanguage = hymn ? contentLanguageOf(hymn, language) : language;
+  const parts = useMemo(() => (hymn ? sungOrder(hymn) : []), [hymn]);
 
   // Scroll to top on hymn change
   const scrollRef = useRef<ScrollView | null>(null);
@@ -134,30 +134,47 @@ export default function HymnDetailScreen() {
       trackFunnel('HYMN_VIEWED', { hymn_id: hymn.id, has_audio: !!audioAsset });
     }
   }, [currentId]);
-  
+
+  // A hymn counts as recent once it has been open for a moment, so stepping
+  // through with the arrows doesn't push out the ones that were really used
+  useEffect(() => {
+    if (!hymn) return;
+    const timer = setTimeout(() => addRecentHymn(hymn.id), RECENT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [hymn, addRecentHymn]);
+
   if (!hymn) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.errorText}>Hymn not found</Text>
+      <View style={[styles.container, styles.centered]}>
+        <Text style={styles.errorText}>{amharic ? 'መዝሙሩ አልተገኘም' : 'Hymn not found'}</Text>
+        <TouchableOpacity
+          style={[styles.linkRow, { alignSelf: 'center' }]}
+          onPress={() => goHome()}
+          accessibilityRole="button"
+        >
+          <Text style={styles.linkText}>{amharic ? 'ወደ መዝሙሮቹ ይመለሱ' : 'Back to the hymns'}</Text>
+        </TouchableOpacity>
       </View>
     );
   }
 
   const isFavorited = favorites.includes(hymn.id);
 
+  const goTo = async (neighborId: string | null) => {
+    if (!neighborId) return;
+    await Haptics.selectionAsync();
+    router.replace(`/hymn/${neighborId}`);
+  };
+
   const handleShare = async () => {
     try {
-      const appStoreUrl = 'https://apps.apple.com/app/mesgana/id123456789';
-      const playStoreUrl = 'https://play.google.com/store/apps/details?id=com.yourcompany.mesgana';
-
       const result = await Share.share({
-        message: `Download Mesgana - Ethiopian Hymnal App!\n\niOS: ${appStoreUrl}\nAndroid: ${playStoreUrl}`,
-        title: 'Mesgana App',
-        url: appStoreUrl,
+        message: hymnShareMessage(hymn, contentLanguage),
+        title: 'Mesgana',
       });
 
       posthog.capture('share_initiated', {
-        share_type: 'app_promotion',
+        share_type: 'hymn',
         source: 'hymn_detail_screen',
         hymn_id: hymn.id,
         hymn_title_english: hymn.title.english,
@@ -166,161 +183,227 @@ export default function HymnDetailScreen() {
         was_dismissed: result.action === Share.dismissedAction,
       });
     } catch (error) {
-      Alert.alert('Error', 'Unable to share hymn');
+      Alert.alert(amharic ? 'ማጋራት አልተቻለም። እንደገና ይሞክሩ።' : 'Could not share. Please try again.');
       trackError('share_failed', error as Error, { source: 'hymn_detail_screen', hymn_id: hymn.id });
     }
   };
 
 
+  const title = hymnTitle(hymn, contentLanguage);
+  // The lyrics and the printed hymnal are Amharic, so English menus show that title too
+  const amharicTitle = contentLanguage === 'english' && hymn.title.amharic !== title ? hymn.title.amharic : '';
+
+  const openSubject = async (subject: string) => {
+    await Haptics.selectionAsync();
+    // "at" makes a second tap on the same subject count as a new request
+    goHome({ subject, at: Date.now().toString() });
+  };
+
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      {/* Lyrics must stay on screen for the whole song */}
+      {isInUse && <KeepAwake />}
+      <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
         <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => router.back()}
+          style={styles.iconButton}
+          onPress={() => goHome()}
+          accessibilityRole="button"
+          accessibilityLabel={amharic ? 'ወደ መዝሙሮቹ ይመለሱ' : 'Back to the hymns'}
         >
-          <ChevronLeft size={24} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />
+          <ChevronLeft size={26} color={colors.text} />
         </TouchableOpacity>
-        <View style={styles.headerCenter}>
+        <Text style={styles.headerNumber} maxFontSizeMultiplier={1.3}>{hymn.id}</Text>
+        {parts.length > 0 && (
           <TouchableOpacity
-            activeOpacity={0.7}
+            style={styles.iconButton}
             onPress={async () => {
               await Haptics.selectionAsync();
-              setIsCreditsOpen(true);
+              router.push(`/sing/${hymn.id}`);
             }}
+            accessibilityRole="button"
+            accessibilityLabel={amharic ? 'በሙሉ ስክሪን ይዘምሩ' : 'Sing in full screen'}
           >
-            <Text style={styles.hymnTitle}>
-              {(hymn.title as any)[contentLanguage] || (contentLanguage === 'amharic' ? hymn.title.english : hymn.title.amharic)}
-            </Text>
+            <Maximize size={24} color={colors.text} />
           </TouchableOpacity>
-        </View>
-        <View style={styles.headerRightGroup}>
-          <LikeButton
-            isActive={isFavorited}
-            onToggle={() => {
-              toggleFavorite(hymn.id);
-              posthog.capture('hymn_favorited', {
-                hymn_id: hymn.id,
-                hymn_title_english: hymn.title.english,
-                hymn_title_amharic: hymn.title.amharic,
-                author_english: hymn.author?.english,
-                category: hymn.tags?.[0] || 'uncategorized',
-                action: isFavorited ? 'unfavorited' : 'favorited',
-                is_now_favorited: !isFavorited,
-                source: 'hymn_detail_screen',
-                total_favorites_after: isFavorited ? favorites.length - 1 : favorites.length + 1,
-              });
-              if (!isFavorited) {
-                trackFunnel('HYMN_FAVORITED', { hymn_id: hymn.id });
-              }
-            }}
-            size={20}
-            activeColor="#D2691E"
-            inactiveColor={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'}
-            style={styles.headerRightButton}
-          />
-          <TouchableOpacity
-            style={styles.headerRightButton}
-            onPress={handleShare}
-          >
-            <ShareIcon size={20} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />
-          </TouchableOpacity>
-        </View>
+        )}
+        <TouchableOpacity
+          style={[styles.iconButton, isTextSizeOpen && styles.iconButtonActive]}
+          onPress={async () => {
+            await Haptics.selectionAsync();
+            setIsTextSizeOpen((open) => !open);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={amharic ? 'የጽሑፍ መጠን እና ገጽታ' : 'Text size and theme'}
+          accessibilityState={{ expanded: isTextSizeOpen }}
+        >
+          <AArrowUp size={26} color={colors.text} />
+        </TouchableOpacity>
+        <LikeButton
+          hymn={hymn}
+          isActive={isFavorited}
+          isDark={isDark}
+          onToggle={() => {
+            toggleFavorite(hymn.id);
+            posthog.capture('hymn_favorited', {
+              hymn_id: hymn.id,
+              hymn_title_english: hymn.title.english,
+              hymn_title_amharic: hymn.title.amharic,
+              author_english: hymn.author?.english,
+              category: hymn.tags?.[0] || 'uncategorized',
+              action: isFavorited ? 'unfavorited' : 'favorited',
+              is_now_favorited: !isFavorited,
+              source: 'hymn_detail_screen',
+              total_favorites_after: isFavorited ? favorites.length - 1 : favorites.length + 1,
+            });
+            if (!isFavorited) {
+              trackFunnel('HYMN_FAVORITED', { hymn_id: hymn.id });
+            }
+          }}
+        />
+        <TouchableOpacity
+          style={styles.iconButton}
+          onPress={handleShare}
+          accessibilityRole="button"
+          accessibilityLabel={amharic ? 'መዝሙሩን ያጋሩ' : 'Share hymn'}
+        >
+          <ShareIcon size={24} color={colors.text} />
+        </TouchableOpacity>
       </View>
 
-      <ScrollView ref={scrollRef} style={styles.content} showsVerticalScrollIndicator={false}>
-        {(() => {
-          let verseCounter = 0;
-          return orderedVerses.map((verse: { type: 'verse' | 'chorus'; amharic: string; english: string; }, index: number) => (
-            <View key={index} style={styles.verseContainer}>
-              <Text style={styles.verseLabel}>
-                {verse.type === 'verse'
-                  ? (contentLanguage === 'amharic' ? `ቁ. ${++verseCounter}` : `verse ${++verseCounter}`)
-                  : (contentLanguage === 'amharic' ? 'ተከታታይ' : 'chorus')}
-              </Text>
+      {isTextSizeOpen && (
+        <View style={styles.textSizePanel}>
+          <TextSizeStepper isDark={isDark} />
+          <ThemeControl isDark={isDark} />
+        </View>
+      )}
 
-              <Text style={styles.verseText}>
-                {contentLanguage === 'amharic' ? (verse.amharic || verse.english) : (verse.english || verse.amharic)}
-              </Text>
-            </View>
-          ));
-        })()}
+      <ScrollView
+        ref={scrollRef}
+        style={styles.content}
+        contentContainerStyle={styles.contentEnd}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.titles}>
+          <Text style={styles.hymnTitle} accessibilityRole="header">{title}</Text>
+          {amharicTitle !== '' && <Text style={styles.amharicTitle}>{amharicTitle}</Text>}
+        </View>
+        {parts.length === 0 && (
+          <Text style={styles.noLyrics}>
+            {amharic ? 'የዚህ መዝሙር ግጥም ገና በመተግበሪያው ውስጥ የለም።' : 'The lyrics of this hymn are not in the app yet.'}
+          </Text>
+        )}
+        {parts.map(({ verse, number }, index) => (
+          <View key={index} style={[styles.verseContainer, verse.type === 'chorus' && styles.chorus]}>
+            {verse.type === 'chorus' && <View style={styles.chorusBar} />}
+            <Text style={styles.verseLabel}>{number ?? (amharic ? 'አዝማች' : 'Chorus')}</Text>
+            <Text style={styles.verseText}>{verseText(verse, contentLanguage)}</Text>
+          </View>
+        ))}
 
         <View style={styles.tagsContainer}>
           {hymn.tags.map((tag) => (
-            <View key={tag} style={styles.tag}>
-              <Text style={styles.tagText}>{tag}</Text>
-            </View>
+            <TouchableOpacity
+              key={tag}
+              style={styles.tag}
+              onPress={() => openSubject(tag)}
+              accessibilityRole="button"
+              accessibilityLabel={
+                amharic ? `ርዕሰ ጉዳይ፦ ${categoryLabel(tag, language)}` : `Show all hymns about ${categoryLabel(tag, language)}`
+              }
+            >
+              <Text style={styles.tagText}>{categoryLabel(tag, language)}</Text>
+            </TouchableOpacity>
           ))}
         </View>
 
-        <View style={styles.bottomSpacing} />
+        <TouchableOpacity
+          style={styles.linkRow}
+          onPress={async () => {
+            await Haptics.selectionAsync();
+            setIsCreditsOpen(true);
+          }}
+          accessibilityRole="button"
+        >
+          <Info size={20} color={colors.accentText} />
+          <Text style={styles.linkText}>{amharic ? 'ስለ መዝሙሩ' : 'About this hymn'}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.linkRow}
+          onPress={() => router.push(`/feedback?type=lyrics&hymn=${hymn.id}`)}
+          accessibilityRole="button"
+        >
+          <Flag size={20} color={colors.accentText} />
+          <Text style={styles.linkText}>
+            {parts.length === 0
+              ? (amharic ? 'የጎደለውን ግጥም ያሳውቁ' : 'Report missing lyrics')
+              : (amharic ? 'በዚህ መዝሙር ላይ ስህተት ያሳውቁ' : 'Report a mistake in this hymn')}
+          </Text>
+        </TouchableOpacity>
       </ScrollView>
 
-      <View style={styles.bottomControls}>
+      <View style={[styles.bottomControls, { paddingBottom: insets.bottom + 8 }]}>
         {audioAsset && (
           <AudioBar
-            isDark={effectiveTheme === 'dark'}
+            isDark={isDark}
             isPlaying={isPlaying}
             isLoading={isLoading}
+            hasError={error !== null}
             onTogglePlay={isPlaying ? pause : play}
-            progress={progress}
+            position={position}
+            duration={duration}
             onSeek={seek}
           />
         )}
         <View style={styles.controlsRow}>
-          <View style={styles.controlsLeft}>
-            <TouchableOpacity
-              disabled={!prevId}
-              style={[styles.controlButton, !prevId && styles.controlButtonDisabled]}
-              onPress={async () => {
-                if (!prevId) return;
-                await Haptics.selectionAsync();
-                router.replace(`/hymn/${prevId}`);
-              }}
-            >
-              <ChevronLeft size={22} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            disabled={!prevId}
+            accessibilityRole="button"
+            accessibilityLabel={amharic ? `ያለፈው መዝሙር ${prevId ?? ''}` : `Previous hymn ${prevId ?? ''}`}
+            style={[styles.neighbor, !prevId && styles.neighborHidden]}
+            onPress={() => goTo(prevId)}
+          >
+            <ChevronLeft size={22} color={colors.text} />
+            <Text style={styles.neighborText} maxFontSizeMultiplier={1.4}>{prevId}</Text>
+          </TouchableOpacity>
 
-          <View style={styles.controlsCenter}>
-            <TouchableOpacity
-              style={styles.controlButton}
-              onPress={async () => {
-                await Haptics.selectionAsync();
-                setIsPickerOpen(true);
-              }}
-            >
-              <Text style={styles.selectorButtonText}>
-                {language === 'amharic' ? 'መዝሙር ' : 'Hymn '} {hymn.id}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            style={styles.chooser}
+            onPress={async () => {
+              await Haptics.selectionAsync();
+              setIsPickerOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              amharic ? `መዝሙር ይምረጡ፣ አሁን ያለው መዝሙር ${hymn.id}` : `Choose hymn, current hymn ${hymn.id}`
+            }
+          >
+            <Text style={styles.chooserText} maxFontSizeMultiplier={1.4}>
+              {amharic ? 'መዝሙር' : 'Hymn'} {hymn.id}
+            </Text>
+            <ChevronDown size={20} color={colors.text} />
+          </TouchableOpacity>
 
-          <View style={styles.controlsRight}>
-            <TouchableOpacity
-              disabled={!nextId}
-              style={[styles.controlButton, !nextId && styles.controlButtonDisabled]}
-              onPress={async () => {
-                if (!nextId) return;
-                await Haptics.selectionAsync();
-                router.replace(`/hymn/${nextId}`);
-              }}
-            >
-              <ChevronRight size={22} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            disabled={!nextId}
+            accessibilityRole="button"
+            accessibilityLabel={amharic ? `ቀጣይ መዝሙር ${nextId ?? ''}` : `Next hymn ${nextId ?? ''}`}
+            style={[styles.neighbor, styles.neighborNext, !nextId && styles.neighborHidden]}
+            onPress={() => goTo(nextId)}
+          >
+            <Text style={styles.neighborText} maxFontSizeMultiplier={1.4}>{nextId}</Text>
+            <ChevronRight size={22} color={colors.text} />
+          </TouchableOpacity>
         </View>
       </View>
 
       <HymnPickerModal
         visible={isPickerOpen}
         onClose={() => setIsPickerOpen(false)}
-        hymns={filteredHymns}
+        hymns={sortedHymns}
         currentId={currentId}
         language={language}
-        contentLanguage={contentLanguage}
-        isDark={effectiveTheme === 'dark'}
+        isDark={isDark}
         onSelect={(hid) => router.replace(`/hymn/${hid}`)}
       />
 
@@ -328,178 +411,86 @@ export default function HymnDetailScreen() {
         visible={isCreditsOpen}
         onClose={() => setIsCreditsOpen(false)}
         hymn={hymn}
-        isDark={effectiveTheme === 'dark'}
+        isDark={isDark}
         language={language}
       />
     </View>
   );
 }
 
-const createStyles = (isDark: boolean, fontSize: number, isSmallScreen: boolean) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: isDark ? '#1C1C1C' : '#F5F2E8',
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
+const createStyles = (isDark: boolean, fontSize: number) => {
+  const colors = getColors(isDark);
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    centered: { alignItems: 'center', justifyContent: 'center', gap: 8 },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 4 },
+    iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
+    iconButtonActive: { backgroundColor: colors.subtle },
+    headerNumber: { flex: 1, fontSize: 26, fontWeight: '700', color: colors.text },
+    textSizePanel: {
       paddingHorizontal: 20,
-      paddingTop: 60,
-      paddingBottom: 20,
+      paddingVertical: 12,
+      gap: 12,
+      backgroundColor: colors.card,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
     },
-    backButton: {
-      marginRight: 16,
-      padding: 4,
+    content: { flex: 1, paddingHorizontal: 20 },
+    contentEnd: { paddingBottom: 24 },
+    titles: { marginTop: 4, marginBottom: 20, gap: 2 },
+    amharicTitle: { fontSize: 18, lineHeight: 28, color: colors.secondary },
+    hymnTitle: { fontSize: 24, lineHeight: 34, fontWeight: '700', color: colors.text },
+    noLyrics: { fontSize: 18, lineHeight: 28, color: colors.secondary },
+    verseContainer: { marginBottom: 24 },
+    chorus: {
+      backgroundColor: colors.chorusFill,
+      borderRadius: 10,
+      overflow: 'hidden',
+      paddingVertical: 12,
+      paddingLeft: 18,
+      paddingRight: 12,
     },
-    headerCenter: {
-      flex: 1,
-    },
-    headerRightGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    headerRightButton: {
-      padding: 6,
-    },
-    hymnTitle: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: isDark ? '#FFFFFF' : '#333333',
-      textAlign: 'center',
-    },
-    content: {
-      flex: 1,
-      paddingHorizontal: 20,
-    },
-    verseContainer: {
-      marginBottom: 24,
-    },
-    verseLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: '#8B7355',
-      marginBottom: 8,
-      textTransform: 'lowercase',
-    },
-    verseText: {
-      fontSize: fontSize,
-      lineHeight: fontSize * 1.5,
-      color: isDark ? '#FFFFFF' : '#333333',
-      fontWeight: '400',
-    },
-    // translationText removed since we no longer show both languages at once
-    tagsContainer: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-      marginTop: 20,
-      marginBottom: 30,
-    },
+    chorusBar: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, backgroundColor: colors.accent },
+    verseLabel: { fontSize: 16, fontWeight: '700', color: colors.accentText, marginBottom: 4 },
+    verseText: { fontSize, lineHeight: fontSize * 1.6, color: colors.text },
+    tagsContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 12 },
     tag: {
-      backgroundColor: isDark ? '#404040' : '#F0EDE5',
-      borderRadius: 16,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
+      minHeight: 48,
+      justifyContent: 'center',
+      paddingHorizontal: 16,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.card,
     },
-    tagText: {
-      fontSize: 12,
-      color: isDark ? '#CCCCCC' : '#8B7355',
-      fontWeight: '500',
-    },
-    bottomSpacing: {
-      height: 100, // Extra space to ensure content doesn't get hidden behind controls
-    },
+    tagText: { fontSize: 15, fontWeight: '600', color: colors.secondary },
+    linkRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 10, minHeight: 48 },
+    linkText: { flexShrink: 1, fontSize: 16, fontWeight: '600', color: colors.accentText },
     bottomControls: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      right: 0,
-      backgroundColor: isDark ? '#1C1C1C' : '#F5F2E8',
-      paddingHorizontal: 12,
-      paddingVertical: 14,
-      paddingBottom: 28,
+      backgroundColor: colors.background,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      paddingHorizontal: 16,
+      paddingTop: 8,
     },
-    fontSizeExpanded: {
+    controlsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    neighbor: { minWidth: 68, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 2 },
+    neighborNext: { justifyContent: 'flex-end' },
+    neighborHidden: { opacity: 0 },
+    neighborText: { fontSize: 17, fontWeight: '600', color: colors.text },
+    chooser: {
+      flex: 1,
+      minHeight: 48,
+      paddingHorizontal: 8,
       flexDirection: 'row',
       alignItems: 'center',
-      marginLeft: 20,
-    },
-    fontSizeExpandedSmall: {
-      marginLeft: 8,
-    },
-    fontSizeOption: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      marginRight: 8,
-    },
-    fontSizeValue: {
-      fontSize: 14,
-      color: isDark ? '#FFFFFF' : '#333333',
-      marginLeft: 4,
-      minWidth: 24,
-      textAlign: 'center',
-    },
-    fontSizeText: {
-      fontSize: 18,
-      color: isDark ? '#FFFFFF' : '#333333',
-      fontWeight: '500',
-    },
-    controlsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 12,
-    },
-    controlsLeft: {
-      width: 80,
-      alignItems: 'flex-start',
       justifyContent: 'center',
+      gap: 6,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: colors.strongBorder,
     },
-    controlsCenter: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    controlsRight: {
-      width: 80,
-      alignItems: 'flex-end',
-      justifyContent: 'center',
-    },
-    controlButton: {
-      padding: 8,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    selectorButtonText: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: isDark ? '#FFFFFF' : '#333333',
-    },
-    controlButtonDisabled: {
-      opacity: 0.4,
-    },
-    // Modal styles
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.4)',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 20,
-    },
-    modalCard: {
-      width: '100%',
-      maxHeight: '85%',
-      borderRadius: 16,
-      backgroundColor: isDark ? '#2D2D2D' : '#FFFFFF',
-      padding: 16,
-      paddingBottom: 8,
-    },
-    errorText: {
-      fontSize: 18,
-      color: isDark ? '#FFFFFF' : '#333333',
-      textAlign: 'center',
-      marginTop: 50,
-    },
+    chooserText: { flexShrink: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: colors.text },
+    errorText: { fontSize: 18, color: colors.text, textAlign: 'center' },
   });
+};

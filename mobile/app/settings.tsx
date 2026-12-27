@@ -5,54 +5,102 @@ import {
   StyleSheet,
   TouchableOpacity,
   useColorScheme,
+  useWindowDimensions,
   Share,
   Alert,
-  Image,
-  Linking,
   ScrollView,
-  Dimensions,
 } from 'react-native';
-import { ChevronLeft, Share as ShareIcon, MessageCircle } from 'lucide-react-native';
+import { ChevronLeft, Info, MessageCircle, Music, RotateCcw, Share as ShareIcon, Shield, Star } from 'lucide-react-native';
 import { usePostHog } from 'posthog-react-native';
 import { trackScreen, trackError } from '@/posthog/posthog';
 import { router } from 'expo-router';
-import AppButton from '@/components/common/AppButton';
-import { useAppStore } from '@/store/appStore';
+import { openBrowserAsync } from 'expo-web-browser';
+import TextSizeStepper from '@/components/common/TextSizeStepper';
+import ThemeControl from '@/components/common/ThemeControl';
+import { SegmentedControl, SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
+import { DEFAULT_SETTINGS, useAppStore } from '@/store/appStore';
 import * as Haptics from 'expo-haptics';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getColors } from '@/utils/colors';
+import { goBack } from '@/utils/goBack';
+import { TEXT_SIZES } from '@/utils/textSize';
+import { appShareMessage } from '@/utils/share';
+import { openStoreReviewPage } from '@/utils/storeReview';
 
 // Import version directly
 const appConfig = require('@/app.json');
 const appVersion = appConfig.expo.version;
 
+const LARGEST_LINE = TEXT_SIZES[TEXT_SIZES.length - 1] * 1.6;
+
+const PRIVACY_URL = 'https://www.mesgana.com/privacy';
+
+const STRINGS = {
+  english: {
+    title: 'Settings',
+    back: 'Back',
+    reading: 'Reading',
+    textSize: 'Text size',
+    theme: 'Theme',
+    language: 'Language',
+    help: 'Help and feedback',
+    feedback: 'Send feedback',
+    missingHymn: 'Report a missing hymn',
+    share: 'Share',
+    shareApp: 'Share Mesgana',
+    rate: 'Rate the app',
+    about: 'About',
+    privacy: 'Privacy policy',
+    version: 'Version',
+    reset: 'Reset text size and theme',
+    resetTitle: 'Reset text size and theme?',
+    resetBody: 'Your language and favorites stay as they are.',
+    cancel: 'Cancel',
+    confirm: 'Reset',
+    shareFailed: 'Could not share. Please try again.',
+  },
+  amharic: {
+    title: 'ቅንብሮች',
+    back: 'ይመለሱ',
+    reading: 'ንባብ',
+    textSize: 'የጽሑፍ መጠን',
+    theme: 'ገጽታ',
+    language: 'ቋንቋ',
+    help: 'እገዛ እና አስተያየት',
+    feedback: 'አስተያየት ይስጡ',
+    missingHymn: 'የጎደለ መዝሙር ያሳውቁ',
+    share: 'ያጋሩ',
+    shareApp: 'መስጋናን ያጋሩ',
+    rate: 'ለመተግበሪያው ደረጃ ይስጡ',
+    about: 'ስለ መተግበሪያው',
+    privacy: 'የግላዊነት መመሪያ',
+    version: 'ስሪት',
+    reset: 'የጽሑፍ መጠን እና ገጽታ ይመልሱ',
+    resetTitle: 'የጽሑፍ መጠን እና ገጽታ ወደ ነባሩ ይመለስ?',
+    resetBody: 'ቋንቋዎ እና ተወዳጆችዎ አይቀየሩም።',
+    cancel: 'ይሰርዙ',
+    confirm: 'ይመልሱ',
+    shareFailed: 'ማጋራት አልተቻለም። እንደገና ይሞክሩ።',
+  },
+};
+
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   const systemColorScheme = useColorScheme();
   const posthog = usePostHog();
   const { language, theme, setLanguage, setTheme, fontSize, setFontSize } = useAppStore();
 
   // Use app theme if set, otherwise fall back to system theme
-  const effectiveTheme = theme || systemColorScheme || 'light';
-  const styles = createStyles(effectiveTheme === 'dark');
-  const fontSizeOptions = [12, 16, 18, 22] as const;
+  const isDark = (theme || systemColorScheme) === 'dark';
+  const { fontScale } = useWindowDimensions();
+  const styles = createStyles(isDark, fontScale);
+  const colors = getColors(isDark);
+  const t = STRINGS[language];
 
   // Track screen view
   useEffect(() => {
     trackScreen('Settings');
   }, []);
-  const fontSizeLabels: Record<number, string> = { 12: 'small', 16: 'medium', 18: 'large', 22: 'extra_large' };
-
-  const selectFontSize = async (size: number) => {
-    const previousSize = fontSize;
-    setFontSize(size);
-    posthog.capture('settings_changed', {
-      setting_type: 'font_size',
-      previous_value: previousSize,
-      previous_label: fontSizeLabels[previousSize] || 'unknown',
-      new_value: size,
-      new_label: fontSizeLabels[size] || 'unknown',
-      changed_from_default: previousSize !== 16,
-      is_increase: size > previousSize,
-    });
-  };
 
   const handleLanguageChange = async (newLanguage: 'english' | 'amharic') => {
     const previousLanguage = language;
@@ -67,28 +115,11 @@ export default function SettingsScreen() {
     });
   };
 
-  const handleThemeChange = async (newTheme: 'light' | 'dark' | null) => {
-    const previousTheme = theme;
-    await Haptics.selectionAsync();
-    setTheme(newTheme);
-    posthog.capture('settings_changed', {
-      setting_type: 'theme',
-      previous_value: previousTheme || 'system',
-      new_value: newTheme || 'system',
-      switched_to_dark: newTheme === 'dark',
-      switched_to_light: newTheme === 'light',
-      switched_to_system: newTheme === null,
-    });
-  };
-
-
   const handleShare = async () => {
     try {
-      const targetUrl = 'https://play.google.com/store/apps/details?id=com.mesgana.app';
       const result = await Share.share({
-        message: `Download Mesgana - Amharic SDA Hymnal App!\n\n${targetUrl}`,
-        title: 'Mesgana App',
-        url: targetUrl,
+        message: appShareMessage(language),
+        title: 'Mesgana',
       });
 
       posthog.capture('share_initiated', {
@@ -99,389 +130,110 @@ export default function SettingsScreen() {
         was_dismissed: result.action === Share.dismissedAction,
       });
     } catch (error) {
-      Alert.alert('Error', 'Unable to share app');
+      Alert.alert(t.shareFailed);
       trackError('share_failed', error as Error, { source: 'settings_screen' });
     }
   };
 
-  const handleResetPreferences = async () => {
-    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setLanguage('amharic');
-    setTheme(null);
-    Alert.alert(
-      language === 'amharic' ? 'ተቀናብሯል' : 'Reset complete',
-      language === 'amharic'
-        ? 'ቋንቋ (አማርኛ) እና ገጽታ (ስርዓት) ወደ ነባር ተመለሱ'
-        : 'Language (Amharic) and theme (System) restored to defaults'
-    );
+  const resetDisplay = () => {
+    Alert.alert(t.resetTitle, t.resetBody, [
+      { text: t.cancel, style: 'cancel' },
+      {
+        text: t.confirm,
+        style: 'destructive',
+        onPress: () => {
+          setTheme(DEFAULT_SETTINGS.theme);
+          setFontSize(DEFAULT_SETTINGS.fontSize);
+        },
+      },
+    ]);
   };
 
-  const handleFeedback = async () => {
-    const email = 'support@mesgana.com';
-    const subject = 'Mesgana App Feedback';
-    const body = `Hi,\n\nI'd like to share some feedback about the Mesgana app:\n\n[Please write your feedback here]\n\nApp Version: ${appVersion}\n\nThank you!`;
-    
-    const mailtoUrl = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    
-    try {
-      const canOpen = await Linking.canOpenURL(mailtoUrl);
-      if (canOpen) {
-        await Linking.openURL(mailtoUrl);
-      } else {
-        Alert.alert(
-          language === 'amharic' ? 'ስህተት' : 'Error',
-          language === 'amharic' 
-            ? 'የኢሜይል መተግበሪያ አልተገኘም። እባክዎ support@mesgana.com ላይ ኢሜይል ይላኩ።'
-            : 'No email app found. Please send feedback to support@mesgana.com'
-        );
-      }
-    } catch (error) {
-      Alert.alert(
-        language === 'amharic' ? 'ስህተት' : 'Error',
-        language === 'amharic' 
-          ? 'ኢሜይል መላክ አልተቻለም'
-          : 'Unable to send email'
-      );
-    }
-  };
-
-  const { width, height } = Dimensions.get('window');
-  const isSmallScreen = height < 700;
-  
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={async () => {
-            await Haptics.selectionAsync();
-            router.back();
-          }}
+          accessibilityRole="button"
+          accessibilityLabel={t.back}
+          onPress={goBack}
         >
-          <ChevronLeft size={24} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />
+          <ChevronLeft size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>
-          {language === 'amharic' ? 'ቅንብሮች' : 'Settings'}
-        </Text>
+        <Text style={styles.headerTitle} accessibilityRole="header">{t.title}</Text>
       </View>
 
-      <ScrollView 
-        style={styles.content}
+      <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.contentContainer,
-          isSmallScreen && styles.contentContainerSmall
-        ]}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 24 }}
       >
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            {language === 'amharic' ? 'ቋንቋ' : 'Language'}
-          </Text>
-          <View style={styles.optionRow}>
-            <AppButton
-              label="English"
-              variant={language === 'english' ? 'primary' : 'secondary'}
-              style={{ flex: 1 }}
-              onPress={() => handleLanguageChange('english')}
-            />
-            <AppButton
-              label="አማርኛ"
-              variant={language === 'amharic' ? 'primary' : 'secondary'}
-              style={{ flex: 1 }}
-              onPress={() => handleLanguageChange('amharic')}
-            />
+        <SettingsGroup title={t.reading} isDark={isDark}>
+          <View style={styles.block}>
+            <Text style={styles.blockLabel}>{t.textSize}</Text>
+            <View style={styles.previewBox}>
+              <Text style={[styles.preview, { fontSize, lineHeight: fontSize * 1.6 }]}>
+                አምላካችን አመስግኑ
+              </Text>
+            </View>
+            <TextSizeStepper isDark={isDark} />
           </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            {language === 'amharic' ? 'ገጽታ' : 'Theme'}
-          </Text>
-          <View style={styles.optionRow}>
-            <AppButton
-              label={language === 'amharic' ? 'ብርሃን' : 'Light'}
-              variant={effectiveTheme === 'light' ? 'primary' : 'secondary'}
-              style={{ flex: 1 }}
-              onPress={() => handleThemeChange('light')}
-            />
-            <AppButton
-              label={language === 'amharic' ? 'ጨለማ' : 'Dark'}
-              variant={effectiveTheme === 'dark' ? 'primary' : 'secondary'}
-              style={{ flex: 1 }}
-              onPress={() => handleThemeChange('dark')}
-            />
-            <AppButton
-              label={language === 'amharic' ? 'ስርዓት' : 'System'}
-              variant={!theme ? 'primary' : 'secondary'}
-              style={{ flex: 1 }}
-              onPress={() => handleThemeChange(null)}
-            />
+          <View style={styles.block}>
+            <Text style={styles.blockLabel}>{t.theme}</Text>
+            <ThemeControl isDark={isDark} />
           </View>
-        </View>
+          <SettingsRow label={t.reset} icon={RotateCcw} isDark={isDark} onPress={resetDisplay} />
+        </SettingsGroup>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            {language === 'amharic' ? 'ጽሑፍ መጠን' : 'Text Size'}
-          </Text>
-          <View style={styles.fontPresetRow}>
-            {fontSizeOptions.map((size) => (
-              <AppButton
-                key={size}
-                label="Aa"
-                variant={fontSize === size ? 'primary' : 'secondary'}
-                style={{ flex: 1 }}
-                onPress={() => selectFontSize(size)}
-                textStyle={{ fontSize: size }}
-              />
-            ))}
-          </View>
-        </View>
-
-        <AppButton
-          label={language === 'amharic' ? 'ምርጫዎችን አቋርጥ' : 'Reset Preferences'}
-          variant="secondary"
-          onPress={handleResetPreferences}
-          fullWidth
-          style={{ marginHorizontal: 20, marginVertical: 8, borderColor: '#E8E0D0' }}
-        />
-
-        <AppButton
-          label={language === 'amharic' ? 'መተግበሪያውን አጋራ' : 'Share App'}
-          variant="secondary"
-          onPress={handleShare}
-          leftIcon={<ShareIcon size={20} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />}
-          fullWidth
-          style={{ marginHorizontal: 20, marginVertical: 8, borderColor: '#E8E0D0' }}
-        />
-
-        <AppButton
-          label={language === 'amharic' ? 'አስተያየት ይስጡ' : 'Send Feedback'}
-          variant="secondary"
-          onPress={handleFeedback}
-          leftIcon={<MessageCircle size={20} color={effectiveTheme === 'dark' ? '#FFFFFF' : '#333333'} />}
-          fullWidth
-          style={{ marginHorizontal: 20, marginVertical: 8, borderColor: '#E8E0D0' }}
-        />
-
-        <View style={[
-          styles.appInfo,
-          isSmallScreen && styles.appInfoSmall
-        ]}>
-          <View style={[
-            styles.appIcon,
-            isSmallScreen && styles.appIconSmall
-          ]}>
-            <Image 
-              source={
-                effectiveTheme === 'dark' 
-                  ? require('@/assets/images/ios-dark.png')
-                  : require('@/assets/images/ios-light.png')
-              } 
-              style={[
-                styles.appIconImage,
-                isSmallScreen && styles.appIconImageSmall
+        <SettingsGroup title={t.language} isDark={isDark}>
+          <View style={styles.block}>
+            <SegmentedControl
+              label={t.language}
+              isDark={isDark}
+              selected={language}
+              onSelect={handleLanguageChange}
+              options={[
+                { value: 'amharic', label: 'አማርኛ' },
+                { value: 'english', label: 'English' },
               ]}
-              resizeMode="contain"
             />
           </View>
-          <Text style={styles.appName}>Mesgana</Text>
-          <Text style={styles.appVersion}>Version {appVersion}</Text>
-        </View>
+        </SettingsGroup>
+
+        <SettingsGroup title={t.help} isDark={isDark}>
+          <SettingsRow label={t.feedback} icon={MessageCircle} isDark={isDark} onPress={() => router.push('/feedback')} />
+          <SettingsRow
+            label={t.missingHymn}
+            icon={Music}
+            isDark={isDark}
+            onPress={() => router.push('/feedback?type=missing_hymn')}
+          />
+        </SettingsGroup>
+
+        <SettingsGroup title={t.share} isDark={isDark}>
+          <SettingsRow label={t.shareApp} icon={ShareIcon} isDark={isDark} onPress={handleShare} />
+          <SettingsRow label={t.rate} icon={Star} isDark={isDark} onPress={openStoreReviewPage} />
+        </SettingsGroup>
+
+        <SettingsGroup title={t.about} isDark={isDark}>
+          <SettingsRow label={t.privacy} icon={Shield} isDark={isDark} onPress={() => openBrowserAsync(PRIVACY_URL)} />
+          <SettingsRow label={t.version} icon={Info} isDark={isDark} value={appVersion} />
+        </SettingsGroup>
       </ScrollView>
     </View>
   );
 }
 
-const createStyles = (isDark: boolean) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: isDark ? '#1C1C1C' : '#F5F2E8',
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingTop: 60,
-      paddingBottom: 20,
-    },
-    backButton: {
-      marginRight: 16,
-      padding: 4,
-    },
-    headerTitle: {
-      fontSize: 20,
-      fontWeight: '700',
-      color: isDark ? '#FFFFFF' : '#333333',
-    },
-    content: {
-      flex: 1,
-    },
-    contentContainer: {
-      paddingHorizontal: 20,
-      paddingBottom: 20,
-    },
-    contentContainerSmall: {
-      paddingHorizontal: 20,
-      paddingBottom: 10,
-    },
-    section: {
-      marginBottom: 24,
-    },
-    sectionTitle: {
-      fontSize: 18,
-      fontWeight: '600',
-      color: isDark ? '#FFFFFF' : '#333333',
-      marginBottom: 16,
-    },
-    optionRow: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-    optionButton: {
-      flex: 1,
-      paddingVertical: 16,
-      paddingHorizontal: 20,
-      borderRadius: 12,
-      backgroundColor: isDark ? '#2D2D2D' : '#FFFFFF',
-      borderWidth: 1,
-      borderColor: isDark ? '#404040' : '#E8E0D0',
-      alignItems: 'center',
-    },
-    selectedOption: {
-      backgroundColor: '#D2691E',
-      borderColor: '#D2691E',
-    },
-    optionText: {
-      fontSize: 16,
-      fontWeight: '500',
-      color: isDark ? '#FFFFFF' : '#333333',
-    },
-    selectedOptionText: {
-      color: '#FFFFFF',
-      fontWeight: '600',
-    },
-      fontPresetRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-      },
-      fontPresetButton: {
-        flex: 1,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        borderRadius: 12,
-        backgroundColor: isDark ? '#2D2D2D' : '#FFFFFF',
-        borderWidth: 1,
-        borderColor: isDark ? '#404040' : '#E8E0D0',
-        alignItems: 'center',
-      },
-      fontPresetText: {
-        fontSize: 16,
-        fontWeight: '600',
-        color: isDark ? '#FFFFFF' : '#333333',
-      },
-      // previewText removed per request
-    feedbackButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: 16,
-      paddingHorizontal: 20,
-      borderRadius: 12,
-      borderWidth: 2,
-      borderColor: '#8B7355',
-      backgroundColor: 'transparent',
-      marginBottom: 16,
-      gap: 8,
-    },
-    feedbackButtonText: {
-      fontSize: 16,
-      fontWeight: '600',
-      color: '#8B7355',
-    },
-    shareButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: 16,
-      paddingHorizontal: 20,
-      borderRadius: 12,
-      borderWidth: 2,
-      borderColor: '#D2691E',
-      backgroundColor: 'transparent',
-      marginBottom: 40,
-      gap: 8,
-    },
-    shareButtonText: {
-      fontSize: 16,
-      fontWeight: '600',
-      color: '#D2691E',
-    },
-    resetButton: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: 14,
-      borderRadius: 12,
-      backgroundColor: isDark ? '#2D2D2D' : '#FFFFFF',
-      borderWidth: 1,
-      borderColor: isDark ? '#404040' : '#E8E0D0',
-      marginHorizontal: 20,
-      marginBottom: 20,
-    },
-    resetButtonText: {
-      fontSize: 16,
-      fontWeight: '600',
-      color: isDark ? '#FFFFFF' : '#333333',
-    },
-    appInfo: {
-      alignItems: 'center',
-      paddingTop: 60,
-      paddingBottom: 40,
-    },
-    appInfoSmall: {
-      paddingTop: 30,
-      paddingBottom: 20,
-    },
-    appIcon: {
-      width: 120,
-      height: 120,
-      borderRadius: 16,
-      backgroundColor: '#FFFFFF',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: 16,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 8,
-      elevation: 4,
-    },
-    appIconSmall: {
-      width: 80,
-      height: 80,
-      marginBottom: 12,
-    },
-    appIconImage: {
-      width: 120,
-      height: 120,
-      borderRadius: 12,
-    },
-    appIconImageSmall: {
-      width: 80,
-      height: 80,
-      borderRadius: 8,
-    },
-    appName: {
-      fontSize: 24,
-      fontWeight: '700',
-      color: isDark ? '#FFFFFF' : '#333333',
-      marginBottom: 4,
-    },
-    appVersion: {
-      fontSize: 14,
-      color: '#8B7355',
-      textAlign: 'center',
-      width: '100%',
-    },
+const createStyles = (isDark: boolean, fontScale: number) => {
+  const colors = getColors(isDark);
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 12 },
+    backButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: 4 },
+    headerTitle: { fontSize: 20, fontWeight: '700', color: colors.text },
+    block: { padding: 16 },
+    blockLabel: { fontSize: 16, color: colors.text, marginBottom: 10 },
+    // Tall enough for the largest size, so the buttons don't move while tapping
+    previewBox: { minHeight: LARGEST_LINE * fontScale, justifyContent: 'center', marginBottom: 8 },
+    preview: { color: colors.text, textAlign: 'center' },
   });
+};

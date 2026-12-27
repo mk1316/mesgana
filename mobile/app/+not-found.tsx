@@ -1,33 +1,31 @@
-import { Link, Stack } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useColorScheme, View } from 'react-native';
+import AppButton from '@/components/common/AppButton';
+import { useGoHome } from '@/hooks/useGoHome';
+import { useAppStore } from '@/store/appStore';
+import { getColors } from '@/utils/colors';
 
 export default function NotFoundScreen() {
+  const systemColorScheme = useColorScheme();
+  const { language, theme } = useAppStore();
+  const colors = getColors((theme || systemColorScheme) === 'dark');
+  const goHome = useGoHome();
+  const amharic = language === 'amharic';
+
   return (
-    <>
-      <Stack.Screen options={{ title: 'Oops!' }} />
-      <View style={styles.container}>
-        <Text style={styles.text}>This screen doesn't exist.</Text>
-        <Link href="/" style={styles.link}>
-          <Text>Go to home screen!</Text>
-        </Link>
-      </View>
-    </>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Text style={[styles.text, { color: colors.text }]} accessibilityRole="header">
+        {amharic ? 'ይህ ገጽ አልተገኘም' : 'Page not found'}
+      </Text>
+      <AppButton
+        label={amharic ? 'ወደ መዝሙሮቹ ይመለሱ' : 'Back to the hymns'}
+        variant="primary"
+        onPress={() => goHome()}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  text: {
-    fontSize: 20,
-    fontWeight: 600,
-  },
-  link: {
-    marginTop: 15,
-    paddingVertical: 15,
-  },
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 20 },
+  text: { fontSize: 20, fontWeight: '600', textAlign: 'center' },
 });

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useAppStore } from '@/store/appStore';
+import { getColors } from '@/utils/colors';
 
 type ButtonVariant = 'primary' | 'secondary' | 'outline';
 type ButtonSize = 'sm' | 'md' | 'lg';
@@ -55,6 +56,7 @@ export default function AppButton(props: AppButtonProps) {
   const isDark = (theme || systemColorScheme || 'light') === 'dark';
 
   const styles = React.useMemo(() => createStyles(isDark), [isDark]);
+  const colors = getColors(isDark);
 
   const containerStyles = [
     styles.base,
@@ -65,7 +67,7 @@ export default function AppButton(props: AppButtonProps) {
     variant === 'primary' && styles.primary,
     variant === 'secondary' && styles.secondary,
     variant === 'outline' && styles.outline,
-    (disabled || loading) && styles.disabled,
+    disabled && !loading && styles.disabled,
     style,
   ];
 
@@ -74,6 +76,7 @@ export default function AppButton(props: AppButtonProps) {
     variant === 'primary' && styles.labelOnPrimary,
     variant === 'secondary' && styles.labelOnSecondary,
     variant === 'outline' && styles.labelOnOutline,
+    disabled && !loading && styles.labelDisabled,
     size === 'sm' && styles.labelSm,
     size === 'lg' && styles.labelLg,
     textStyle,
@@ -92,15 +95,16 @@ export default function AppButton(props: AppButtonProps) {
       disabled={disabled || loading}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || label}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={containerStyles}
     >
       <View style={styles.contentRow}>
         {leftIcon && <View style={styles.icon}>{leftIcon}</View>}
-        <Text style={labelStyles} numberOfLines={1} ellipsizeMode="tail" allowFontScaling>
+        <Text style={labelStyles}>
           {label}
         </Text>
         {loading ? (
-          <ActivityIndicator size="small" color={isDark || variant === 'primary' ? '#FFFFFF' : '#333333'} />
+          <ActivityIndicator size="small" color={variant === 'primary' ? colors.onAccent : colors.text} />
         ) : (
           rightIcon && <View style={styles.icon}>{rightIcon}</View>
         )}
@@ -109,8 +113,9 @@ export default function AppButton(props: AppButtonProps) {
   );
 }
 
-const createStyles = (isDark: boolean) =>
-  StyleSheet.create({
+const createStyles = (isDark: boolean) => {
+  const colors = getColors(isDark);
+  return StyleSheet.create({
     base: {
       borderRadius: 12,
       borderWidth: 1,
@@ -126,7 +131,7 @@ const createStyles = (isDark: boolean) =>
       paddingVertical: 8,
     },
     sizeMd: {
-      minHeight: 44,
+      minHeight: 48,
       paddingVertical: 10,
     },
     sizeLg: {
@@ -134,19 +139,24 @@ const createStyles = (isDark: boolean) =>
       paddingVertical: 12,
     },
     primary: {
-      backgroundColor: '#D2691E',
-      borderColor: '#D2691E',
+      backgroundColor: colors.accentFill,
+      borderColor: colors.accentFill,
     },
     secondary: {
-      backgroundColor: isDark ? '#2D2D2D' : '#FFFFFF',
-      borderColor: isDark ? '#404040' : '#E8E0D0',
+      backgroundColor: colors.card,
+      borderColor: colors.strongBorder,
     },
     outline: {
       backgroundColor: 'transparent',
-      borderColor: '#D2691E',
+      borderColor: colors.accent,
     },
+    // A solid grey-brown rather than a faded button, so the label stays readable
     disabled: {
-      opacity: 0.5,
+      backgroundColor: colors.disabledFill,
+      borderColor: colors.disabledFill,
+    },
+    labelDisabled: {
+      color: colors.disabledText,
     },
     contentRow: {
       flexDirection: 'row',
@@ -162,8 +172,9 @@ const createStyles = (isDark: boolean) =>
     label: {
       fontSize: 16,
       fontWeight: '600',
-      color: isDark ? '#FFFFFF' : '#333333',
+      color: colors.text,
       flexShrink: 1,
+      textAlign: 'center',
     },
     labelSm: {
       fontSize: 14,
@@ -172,14 +183,13 @@ const createStyles = (isDark: boolean) =>
       fontSize: 18,
     },
     labelOnPrimary: {
-      color: '#FFFFFF',
+      color: colors.onAccent,
     },
     labelOnSecondary: {
-      color: isDark ? '#FFFFFF' : '#333333',
+      color: colors.text,
     },
     labelOnOutline: {
-      color: '#D2691E',
+      color: colors.accentText,
     },
   });
-
-
+};

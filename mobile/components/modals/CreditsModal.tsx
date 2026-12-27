@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Modal,
+  ScrollView,
   View,
   Text,
   TouchableOpacity,
@@ -8,6 +9,8 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import type { Hymn } from '@/data/hymns';
+import { categoryLabel } from '@/utils/categories';
+import { getColors } from '@/utils/colors';
 
 type Language = 'amharic' | 'english';
 
@@ -25,21 +28,23 @@ export default function CreditsModal(props: CreditsModalProps) {
 
   const label = (en: string, am: string) => (language === 'amharic' ? am : en);
 
+  const author = [hymn.author.english, hymn.author.amharic].filter(Boolean).join('\n');
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, styles.modalTitleCentered]}>
-              {label('Credits', 'መረጃ')}
+              {label('About this hymn', 'ስለ መዝሙሩ')}
             </Text>
           </View>
 
-          <View style={styles.contentArea}>
+          <ScrollView style={styles.contentArea}>
             <View>
               <View style={styles.row}>
                 <Text style={styles.label}>{label('Hymn', 'መዝሙር')}</Text>
-                <Text style={styles.value}>#{hymn.id}</Text>
+                <Text style={styles.value}>{hymn.id}</Text>
               </View>
 
               <View style={styles.row}>
@@ -51,35 +56,37 @@ export default function CreditsModal(props: CreditsModalProps) {
                 <Text style={styles.value}>{hymn.title.amharic}</Text>
               </View>
 
-              <View style={styles.row}>
-                <Text style={styles.label}>{label('Author', 'ደራሲ')}</Text>
-                <Text style={styles.value}>{hymn.author.english}</Text>
-                <Text style={styles.value}>{hymn.author.amharic}</Text>
-              </View>
+              {author !== '' && (
+                <View style={styles.row}>
+                  <Text style={styles.label}>{label('Author', 'ደራሲ')}</Text>
+                  <Text style={styles.value}>{author}</Text>
+                </View>
+              )}
 
               {hymn.tags?.length > 0 && (
                 <View style={styles.tagsSection}>
-                  <Text style={styles.label}>{label('Tags', 'ምልክቶች')}</Text>
+                  <Text style={styles.label}>{label('Subjects', 'ርዕሰ ጉዳዮች')}</Text>
                   <View style={styles.tagsRow}>
                     {hymn.tags.map((t) => (
                       <View key={t} style={styles.tagChip}>
-                        <Text style={styles.tagText}>{t}</Text>
+                        <Text style={styles.tagText}>{categoryLabel(t, language)}</Text>
                       </View>
                     ))}
                   </View>
                 </View>
               )}
             </View>
-          </View>
+          </ScrollView>
 
           <TouchableOpacity
             style={styles.modalClose}
+            accessibilityRole="button"
             onPress={async () => {
               await Haptics.selectionAsync();
               onClose();
             }}
           >
-            <Text style={styles.modalCloseText}>{label('Close', 'ዝጋ')}</Text>
+            <Text style={styles.modalCloseText}>{label('Close', 'ይዝጉ')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -87,8 +94,9 @@ export default function CreditsModal(props: CreditsModalProps) {
   );
 }
 
-const createStyles = (isDark: boolean) =>
-  StyleSheet.create({
+const createStyles = (isDark: boolean) => {
+  const colors = getColors(isDark);
+  return StyleSheet.create({
     modalOverlay: {
       flex: 1,
       backgroundColor: 'rgba(0,0,0,0.4)',
@@ -98,9 +106,10 @@ const createStyles = (isDark: boolean) =>
     },
     modalCard: {
       width: '94%',
+      maxHeight: '90%',
       maxWidth: 420,
       borderRadius: 16,
-      backgroundColor: isDark ? '#2D2D2D' : '#FFFFFF',
+      backgroundColor: colors.card,
       padding: 16,
     },
     modalHeader: {
@@ -111,7 +120,7 @@ const createStyles = (isDark: boolean) =>
     modalTitle: {
       fontSize: 18,
       fontWeight: '700',
-      color: isDark ? '#FFFFFF' : '#333333',
+      color: colors.text,
     },
     modalTitleCentered: {
       textAlign: 'center',
@@ -119,6 +128,8 @@ const createStyles = (isDark: boolean) =>
     },
     contentArea: {
       alignSelf: 'stretch',
+      flexGrow: 0,
+      flexShrink: 1,
     },
     row: {
       flexDirection: 'column',
@@ -128,14 +139,15 @@ const createStyles = (isDark: boolean) =>
       marginBottom: 12,
     },
     label: {
-      color: isDark ? '#CCCCCC' : '#8B7355',
-      fontSize: 12,
+      color: colors.secondary,
+      fontSize: 14,
       fontWeight: '700',
       marginBottom: 2,
     },
     value: {
-      color: isDark ? '#FFFFFF' : '#333333',
-      fontSize: 14,
+      color: colors.text,
+      fontSize: 16,
+      lineHeight: 24,
       fontWeight: '500',
       textAlign: 'left',
       width: '100%',
@@ -154,26 +166,27 @@ const createStyles = (isDark: boolean) =>
       borderRadius: 12,
       paddingHorizontal: 10,
       paddingVertical: 6,
-      backgroundColor: isDark ? '#1F1F1F' : '#F7F4EC',
+      backgroundColor: colors.inset,
     },
     tagText: {
-      color: isDark ? '#FFFFFF' : '#333333',
-      fontSize: 12,
+      color: colors.text,
+      fontSize: 14,
       fontWeight: '500',
     },
     modalClose: {
       marginTop: 12,
+      minHeight: 48,
+      justifyContent: 'center',
       alignSelf: 'center',
       paddingVertical: 12,
       paddingHorizontal: 24,
       borderRadius: 10,
-      backgroundColor: isDark ? '#404040' : '#E8E0D0',
+      backgroundColor: colors.border,
     },
     modalCloseText: {
-      fontSize: 14,
+      fontSize: 16,
       fontWeight: '600',
-      color: isDark ? '#FFFFFF' : '#333333',
+      color: colors.text,
     },
   });
-
-
+};

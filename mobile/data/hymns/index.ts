@@ -43,6 +43,7 @@ export const categories = [
   'Consecration',
   'Work',
   'People',
+  'Loyalty',
   'Hope',
   'Happiness',
   'Peace',

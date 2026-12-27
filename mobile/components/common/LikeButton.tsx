@@ -1,31 +1,33 @@
 import React, { useRef } from 'react';
-import { TouchableOpacity, Animated, ViewStyle, StyleProp } from 'react-native';
+import { TouchableOpacity, Animated, StyleSheet } from 'react-native';
 import { Heart } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import type { Hymn } from '@/data/hymns';
+import { useAppStore } from '@/store/appStore';
+import { getColors } from '@/utils/colors';
+import { hymnTitle } from '@/utils/hymnText';
 
 export interface LikeButtonProps {
+  hymn: Hymn;
   isActive: boolean;
   onToggle: () => void | Promise<void>;
-  size?: number;
-  activeColor?: string;
-  inactiveColor?: string;
-  style?: StyleProp<ViewStyle>;
-  haptic?: boolean;
+  isDark: boolean;
 }
 
-export default function LikeButton({
-  isActive,
-  onToggle,
-  size = 24,
-  activeColor = '#D2691E',
-  inactiveColor = '#8B7355',
-  style,
-  haptic = true,
-}: LikeButtonProps) {
+export default function LikeButton({ hymn, isActive, onToggle, isDark }: LikeButtonProps) {
   const scale = useRef(new Animated.Value(1)).current;
+  const language = useAppStore((state) => state.language);
+  const colors = getColors(isDark);
+
+  // A list has one of these per row, so each says which hymn it is for
+  const title = hymnTitle(hymn, language);
+  const label =
+    language === 'amharic'
+      ? `መዝሙር ${hymn.id}፣ ${title}፣ ${isActive ? 'ከተወዳጆች ያስወግዱ' : 'ወደ ተወዳጆች ይጨምሩ'}`
+      : `${isActive ? 'Remove' : 'Add'} hymn ${hymn.id}, ${title}, ${isActive ? 'from' : 'to'} favorites`;
 
   const handlePress = async () => {
-    if (haptic) await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     Animated.sequence([
       Animated.spring(scale, {
         toValue: 1.2,
@@ -46,16 +48,25 @@ export default function LikeButton({
   };
 
   return (
-    <TouchableOpacity onPress={handlePress} style={style} activeOpacity={0.8}>
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: isActive }}
+      onPress={handlePress}
+      style={styles.button}
+      activeOpacity={0.8}
+    >
       <Animated.View style={{ transform: [{ scale }] }}>
         <Heart
-          size={size}
-          color={isActive ? activeColor : inactiveColor}
-          fill={isActive ? activeColor : 'transparent'}
+          size={24}
+          color={isActive ? colors.accent : colors.secondary}
+          fill={isActive ? colors.accent : 'transparent'}
         />
       </Animated.View>
     </TouchableOpacity>
   );
 }
 
-
+const styles = StyleSheet.create({
+  button: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+});

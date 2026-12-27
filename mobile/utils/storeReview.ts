@@ -1,5 +1,10 @@
+import { Linking, Platform } from 'react-native';
 import * as StoreReview from 'expo-store-review';
+
 import posthog from '@/posthog/posthog';
+
+const APP_STORE_URL = 'https://apps.apple.com/app/id6747017556';
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.mesgana.app';
 
 // Thresholds for showing review prompt
 const MIN_APP_OPENS = 5;
@@ -80,5 +85,19 @@ export async function isStoreReviewAvailable(): Promise<boolean> {
     return await StoreReview.isAvailableAsync();
   } catch {
     return false;
+  }
+}
+
+/**
+ * Open the store listing so the user can leave a rating or review
+ */
+export async function openStoreReviewPage(): Promise<void> {
+  posthog.capture('store_review_page_opened', { platform: Platform.OS });
+  try {
+    await Linking.openURL(Platform.OS === 'ios' ? `${APP_STORE_URL}?action=write-review` : PLAY_STORE_URL);
+  } catch (error) {
+    posthog.capture('store_review_error', {
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
   }
 }
