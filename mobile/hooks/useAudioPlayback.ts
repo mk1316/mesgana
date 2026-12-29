@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppState } from 'react-native';
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { useAudioPlayer, useAudioPlayerStatus, type AudioPlayer, type AudioStatus } from 'expo-audio';
 import posthog, { trackFunnel, trackError } from '@/posthog/posthog';
 import { createListening } from '@/utils/listening';
 
 // Recordings are inside the app, so anything near this long means something is wrong
 const LOAD_LIMIT_MS = 10_000;
 const START_LIMIT_MS = 5_000;
+const READY_CHECK_MS = 100;
 
 type StopReason = 'button' | 'left_hymn' | 'left_app';
 
@@ -28,6 +29,30 @@ interface UseAudioPlaybackReturn {
   error: string | null;
 }
 
+/**
+ * The player's status. On iPhone the player says only once that a recording is ready, and that can
+ * come before anything is listening, so the player is also asked directly until it is ready.
+ */
+function usePlayerStatus(player: AudioPlayer, hasSource: boolean): AudioStatus {
+  const reported = useAudioPlayerStatus(player);
+  const [asked, setAsked] = useState<AudioStatus | null>(null);
+  const isReported = reported.id === player.id && reported.isLoaded;
+
+  useEffect(() => {
+    if (!hasSource || isReported) return;
+    const check = () => {
+      if (!player.isLoaded) return;
+      clearInterval(timer);
+      setAsked(player.currentStatus);
+    };
+    const timer = setInterval(check, READY_CHECK_MS);
+    check();
+    return () => clearInterval(timer);
+  }, [player, hasSource, isReported]);
+
+  return !isReported && asked?.id === player.id ? asked : reported;
+}
+
 export function useAudioPlayback({ audioSource, hymnId, isInUse }: UseAudioPlaybackProps): UseAudioPlaybackReturn {
   const [error, setError] = useState<string | null>(null);
   const hasTrackedCompletion = useRef(false);
@@ -38,11 +63,12 @@ export function useAudioPlayback({ audioSource, hymnId, isInUse }: UseAudioPlayb
   });
 
   // Get real-time status updates
-  const status = useAudioPlayerStatus(player);
+  const status = usePlayerStatus(player, !!audioSource);
 
   // Convert status to our expected format
   const isPlaying = status.playing;
-  const isLoading = !status.isLoaded || status.isBuffering;
+  // Not "isBuffering": iPhone can report it for a paused recording that is ready, and never take it back
+  const isLoading = !status.isLoaded;
   const progress = status.duration > 0 ? status.currentTime / status.duration : 0;
   const duration = status.duration * 1000; // Convert to milliseconds
   const position = status.currentTime * 1000; // Convert to milliseconds

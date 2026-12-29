@@ -27,5 +27,10 @@ test('175 hymns have a recording', () => {
   expect(allHymns.filter((hymn) => getAudioAssetForHymnId(hymn.id))).toHaveLength(175);
   expect(getAudioAssetForHymnId('282')).toBeUndefined();
   expect(getAudioAssetForHymnId('284')).toBeUndefined();
-  expect(getAudioAssetForHymnId('196').path).toContain('Dont Forget the Sabbath');
+});
+
+test("each hymn's recording has its own number and a plain file name", () => {
+  for (const [key, file] of Object.entries(AUDIO_BY_PADDED_ID)) {
+    expect(file.path.split('/').pop()).toBe(`hymn-${key}.mp3`);
+  }
 });

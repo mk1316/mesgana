@@ -22,6 +22,9 @@
         "serviceAccountKeyPath": "./ServiceAccountMesgana.json",
         "track": "production",
         "releaseStatus": "completed"
+      },
+      "ios": {
+        "ascAppId": "6747017556"
       }
     }
   }
